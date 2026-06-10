@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import os
-import pickle
+import json
 from typing import List, Tuple
 
 import faiss
@@ -51,8 +51,8 @@ class Indexer(object):
         print(f'Serializing index to {index_file}, meta data to {meta_file}')
 
         faiss.write_index(self.index, index_file)
-        with open(meta_file, mode='wb') as f:
-            pickle.dump(self.index_id_to_db_id, f)
+        with open(meta_file, mode='w', encoding='utf-8') as f:
+            json.dump(self.index_id_to_db_id, f)
 
     def deserialize_from(self, dir_path):
         index_file = os.path.join(dir_path, 'index.faiss')
@@ -62,8 +62,18 @@ class Indexer(object):
         self.index = faiss.read_index(index_file)
         print('Loaded index of type %s and size %d', type(self.index), self.index.ntotal)
 
-        with open(meta_file, "rb") as reader:
-            self.index_id_to_db_id = pickle.load(reader)
+        try:
+            with open(meta_file, 'r', encoding='utf-8') as reader:
+                self.index_id_to_db_id = json.load(reader)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                'Invalid index metadata. Delete and regenerate index_meta.faiss; '
+                'pickle metadata is no longer supported.'
+            ) from exc
+        if not isinstance(self.index_id_to_db_id, list):
+            raise ValueError('Deserialized index_id_to_db_id should be a JSON list')
+        if not all(type(db_id) in (str, int) for db_id in self.index_id_to_db_id):
+            raise ValueError('Deserialized index_id_to_db_id should contain only string or integer IDs')
         assert len(
             self.index_id_to_db_id) == self.index.ntotal, 'Deserialized index_id_to_db_id should match faiss index size'
 
